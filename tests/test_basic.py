@@ -637,6 +637,16 @@ class TestBasic(unittest.TestCase):
         currow = self.df_nodates_sastata.iloc[1:3,:].reset_index(drop=True)
         self.assertTrue(df.equals(currow))
 
+    def test_chunk_reader_limit_not_multiple_of_chunksize(self):
+        # the last chunk should stop at offset+limit instead of reading a full chunksize
+        fpath = os.path.join(self.basic_data_folder, "sample.sas7bdat")
+        reader = pyreadstat.read_file_in_chunks(pyreadstat.read_sas7bdat, fpath, chunksize=2, offset=1, limit=3, disable_datetime_conversion=True)
+        dfs = [df for df, meta in reader]
+        self.assertEqual([len(df) for df in dfs], [2, 1])
+        df = pd.concat(dfs, axis=0, ignore_index=True)
+        currow = self.df_nodates_sastata.iloc[1:4,:].reset_index(drop=True)
+        self.assertTrue(df.equals(currow))
+
     # read multiprocessing
 
     def test_multiprocess_reader(self):

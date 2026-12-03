@@ -1061,21 +1061,23 @@ def read_file_in_chunks(
     while len(df):
         if limit and (offset >= limit):
             break
+        # do not read past the limit in the last chunk
+        rows_to_read = min(chunksize, limit - offset) if limit else chunksize
         if multiprocess:
             df, meta = read_file_multiprocessing(
                 read_function,
                 file_path,
                 num_processes=num_processes,
                 row_offset=offset,
-                row_limit=chunksize,
+                row_limit=rows_to_read,
                 num_rows=num_rows,
                 **kwargs,
             )
         else:
-            df, meta = read_function(file_path, row_offset=offset, row_limit=chunksize, **kwargs)
+            df, meta = read_function(file_path, row_offset=offset, row_limit=rows_to_read, **kwargs)
         if len(df):
             yield df, meta
-            offset += chunksize
+            offset += rows_to_read
 
 
 @overload
