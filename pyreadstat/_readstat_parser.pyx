@@ -875,17 +875,26 @@ cdef int pyobject_close_handler(void *io_ctx) noexcept:
 cdef ssize_t pyobject_read_handler(void *buf, size_t nbyte, void *io_ctx) noexcept:
     """Bridge Python file.read() to C read operation"""
     cdef bytes data
-    cdef ssize_t bytes_read
+    cdef size_t chunk_len
+    cdef size_t bytes_read = 0
     cdef char *data_ptr
     cdef object file_obj = <object> io_ctx
 
     try:
-        data = file_obj.read(nbyte)
-        bytes_read = len(data)
-        if bytes_read > 0:
+        # read() may return fewer bytes than requested (e.g. raw streams),
+        # keep reading until the buffer is full or the end of file is reached
+        while bytes_read < nbyte:
+            data = file_obj.read(nbyte - bytes_read)
+            if not data:
+                break
+            chunk_len = len(data)
+            if chunk_len > nbyte - bytes_read:
+                # never write past the end of buf
+                return -1
             data_ptr = <char*>data
-            memcpy(buf, data_ptr, bytes_read)
-        return bytes_read
+            memcpy(<char*>buf + bytes_read, data_ptr, chunk_len)
+            bytes_read += chunk_len
+        return <ssize_t>bytes_read
     except:
         return -1
 
