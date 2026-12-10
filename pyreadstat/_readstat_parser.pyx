@@ -77,6 +77,11 @@ cdef list stata_all_formats
 cdef object stata_origin = datetime_new(1960, 1, 1, 0, 0, 0, 0, None)
 cdef object stata_secs_from_unix = total_seconds(unix_origin - stata_origin)
 
+# Number of rows allocated per column before any value has been read. The row
+# count in the file header is not trusted for allocation: columns grow as rows
+# actually arrive (see handle_value).
+cdef int initial_row_capacity = 1000
+
 cdef dict readstat_to_numpy_types = {READSTAT_TYPE_STRING: object, READSTAT_TYPE_STRING_REF: object,
                                      READSTAT_TYPE_INT8: np.int64, READSTAT_TYPE_INT16: np.int64, READSTAT_TYPE_INT32:np.int64,
                                      READSTAT_TYPE_FLOAT: np.float64, READSTAT_TYPE_DOUBLE: np.float64}
@@ -383,7 +388,7 @@ cdef int handle_metadata(readstat_metadata_t *metadata, void *ctx) except READST
     It also reads other metadata from the file.
     """
         
-    cdef int var_count, obs_count, mr_len
+    cdef int var_count, obs_count, mr_len, capacity
     cdef  data_container dc = <data_container> ctx
     #cdef object row
     cdef const char * flabel_orig
@@ -434,7 +439,12 @@ cdef int handle_metadata(readstat_metadata_t *metadata, void *ctx) except READST
             i += 1
         dc.mr_sets = mr_sets
     
-    dc.col_data_len = [obs_count] * var_count
+    # The row count comes from the file header, so do not allocate all of it
+    # up front: a tiny file could otherwise claim billions of rows.
+    capacity = obs_count
+    if capacity > initial_row_capacity:
+        capacity = initial_row_capacity
+    dc.col_data_len = [capacity] * var_count
     dc.col_numpy_dtypes = [None] * var_count
     dc.col_dytpes_isfloat = [0] * var_count
     dc.col_dtypes_isobject = [0] * var_count
@@ -583,7 +593,7 @@ cdef int handle_variable(int index, readstat_variable_t *variable,
         else:
             row = list()
     else:
-        obs_count = dc.n_obs
+        obs_count = dc.col_data_len[index]
         if output_format == "pandas":
             row = np.empty(obs_count, dtype=curnptype)
             if iscurnptypeobject or iscurnptypefloat:
@@ -657,6 +667,7 @@ cdef int handle_value(int obs_index, readstat_variable_t * variable, readstat_va
     cdef int max_n_obs
     cdef bint is_unkown_number_rows
     cdef int var_max_rows
+    cdef int new_max_rows
     cdef object buf_list
     cdef bint iscurnptypeobject
     cdef bint iscurnptypefloat
@@ -677,22 +688,25 @@ cdef int handle_value(int obs_index, readstat_variable_t * variable, readstat_va
     # if not, add more room
     iscurnptypeobject = dc.col_dtypes_isobject[index]
     iscurnptypefloat = dc.col_dytpes_isfloat[index]
-    if is_unkown_number_rows:
-        if max_n_obs <= obs_index:
-            dc.max_n_obs = obs_index + 1
-        var_max_rows = dc.col_data_len[index]
-        if var_max_rows <= obs_index:
+    if max_n_obs <= obs_index:
+        dc.max_n_obs = obs_index + 1
+    var_max_rows = dc.col_data_len[index]
+    if var_max_rows <= obs_index:
+        # grow geometrically, but never beyond the row count announced in the file
+        new_max_rows = max(2 * var_max_rows, obs_index + 1, initial_row_capacity)
+        if not is_unkown_number_rows and new_max_rows > dc.n_obs:
+            new_max_rows = dc.n_obs
+        if new_max_rows > var_max_rows:
             if output_format == "pandas":
                 curnptype = dc.col_numpy_dtypes[index]
-                buf_list = np.empty(100000, dtype=curnptype)
+                buf_list = np.empty(new_max_rows - var_max_rows, dtype=curnptype)
                 if iscurnptypeobject or iscurnptypefloat:
                     buf_list.fill(np.nan)
                 dc.col_data[index] = np.append(dc.col_data[index], buf_list)
             else:
-                buf_list = [None] * 100000
-                dc.col_data[index].extend(buf_list) 
-            var_max_rows += 100000
-            dc.col_data_len[index] = var_max_rows
+                buf_list = [None] * (new_max_rows - var_max_rows)
+                dc.col_data[index].extend(buf_list)
+            dc.col_data_len[index] = new_max_rows
 
     # transform to python value types
     if readstat_value_is_missing(value, variable):
@@ -1049,7 +1063,7 @@ cdef object data_container_to_dict(data_container data):
     for fc_cnt in range(0, len(col_names)):
         cur_name_str = col_names[fc_cnt]
         cur_data = col_data[fc_cnt]
-        if is_unkown_number_rows and not metaonly:
+        if not metaonly and len(cur_data) != max_n_obs:
             cur_data = cur_data[0:max_n_obs]
         if not metaonly:
             final_container[cur_name_str] = cur_data
