@@ -1,3 +1,6 @@
+# 1.3.9 (github, pypi and conda 2026.xx.xx)
+* Updated Readstat sources to dec82a9da87598ac05a3a137b1dfc7155fad82df
+
 # 1.3.8 (github, pypi and conda 2026.11.14)
 * Updated Readstat sources to f1f68265303e3592c811fc103cd5002eb69fbf7c
 * XPORT, sas7bdat and sas7bcat formats and informats without decimals now end with a dot

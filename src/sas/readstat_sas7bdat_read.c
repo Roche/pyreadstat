@@ -1019,8 +1019,13 @@ static readstat_error_t sas7bdat_parse_deleted_row_bitmap(const char *page, cons
     } else {
         page_unused_bytes = sas_read4(&page[12], ctx->bswap);
     }
+    if (page_unused_bytes > page_size)
+        return READSTAT_ERROR_PARSE;
     uint32_t row_count = ctx->page_row_count < ctx->total_row_count ? ctx->page_row_count : ctx->total_row_count;
-    uint64_t deleted_row_bitmap_offset = (uint64_t)row_count * ctx->row_length + page_unused_bytes;
+    uint64_t row_bytes = (uint64_t)row_count * ctx->row_length;
+    if (row_bytes > page_size)
+        return READSTAT_ERROR_PARSE;
+    uint64_t deleted_row_bitmap_offset = row_bytes + page_unused_bytes;
     uint32_t required_bytes = row_count / CHAR_BIT + (row_count % CHAR_BIT == 0 ? 0 : 1);
 
     if ((data - page) + deleted_row_bitmap_offset + required_bytes > page_size) {
