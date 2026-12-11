@@ -736,6 +736,26 @@ class TestBasic(unittest.TestCase):
         assert meta.mr_sets == {}
 
 
+    def test_read_three_columns_with_same_name(self):
+        """Every duplicated column name must get its own new name, so that no
+        column is lost when building the data frame."""
+        df = pd.DataFrame({"qa": [1.0], "qb": [2.0], "qc": [3.0]})
+        path = os.path.join(self.write_folder, "same_name_three_times.dta")
+        pyreadstat.write_dta(df, path)
+        with open(path, "rb") as fh:
+            content = fh.read()
+        self.assertEqual(content.count(b"qb\x00"), 1)
+        self.assertEqual(content.count(b"qc\x00"), 1)
+        content = content.replace(b"qb\x00", b"qa\x00").replace(b"qc\x00", b"qa\x00")
+        with open(path, "wb") as fh:
+            fh.write(content)
+        with self.assertWarns(UserWarning):
+            df_read, meta = pyreadstat.read_dta(path, output_format=self.backend)
+        expected_names = ["qa", "qa_duplicated1", "qa_duplicated2"]
+        self.assertListEqual(meta.column_names, expected_names)
+        self.assertListEqual(list(df_read.columns), expected_names)
+        self.assertListEqual([df_read[name][0] for name in expected_names], [1.0, 2.0, 3.0])
+
     # read in chunks
 
     def test_chunk_reader(self):

@@ -514,7 +514,7 @@ cdef int handle_variable(int index, readstat_variable_t *variable,
         dupcolcnt = 1
         while True:
             newcolname = col_name + "_duplicated" + str(dupcolcnt)
-            if newcolname in col_name:
+            if newcolname in dc.col_names:
                 dupcolcnt += 1
                 continue
             else:
