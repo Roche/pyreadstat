@@ -1,5 +1,8 @@
 # 1.3.9 (github, pypi and conda 2026.xx.xx)
 * Updated Readstat sources to dec82a9da87598ac05a3a137b1dfc7155fad82df
+* Fix read_file_in_chunks not stopping at limit when it is not a multiple of chunksize (#360)
+* Fix reading from file-like objects: reads are now bound to the requested size (#361)
+* Fix duplicated column names: every duplicate now gets its own name (#362)
 
 # 1.3.8 (github, pypi and conda 2026.11.14)
 * Updated Readstat sources to f1f68265303e3592c811fc103cd5002eb69fbf7c
