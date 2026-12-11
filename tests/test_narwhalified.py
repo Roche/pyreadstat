@@ -1691,6 +1691,41 @@ class TestBasic(unittest.TestCase):
         self.assertEqual(len(df), len(self.df_pandas))
         self.assertListEqual(list(df.columns), list(self.df_pandas.columns))
 
+    def test_read_file_handle_short_and_oversized_reads(self):
+        """read() of a file-like object may return fewer bytes than requested,
+        and a misbehaving one may return more: neither may break the reader
+        or write past the buffer."""
+        files = [("sample.sav", pyreadstat.read_sav), ("sample.dta", pyreadstat.read_dta),
+                 ("sample.sas7bdat", pyreadstat.read_sas7bdat), ("sample.xpt", pyreadstat.read_xport)]
+
+        class ShortReads(io.RawIOBase):
+            def __init__(self, content):
+                self.buffer = io.BytesIO(content)
+            def readable(self):
+                return True
+            def seekable(self):
+                return True
+            def seek(self, offset, whence=0):
+                return self.buffer.seek(offset, whence)
+            def tell(self):
+                return self.buffer.tell()
+            def read(self, size=-1):
+                return self.buffer.read(min(size, 7) if size >= 0 else -1)
+
+        class OversizedReads(io.BytesIO):
+            def read(self, size=-1):
+                return super().read(size) + b"\x00" * 100000
+
+        for file_name, reader in files:
+            path = os.path.join(self.basic_data_folder, file_name)
+            with open(path, "rb") as fh:
+                content = fh.read()
+            expected, _ = reader(path, output_format=self.backend)
+            df, _ = reader(ShortReads(content), output_format=self.backend)
+            self.assertTrue(df.equals(expected), file_name)
+            with self.assertRaises(pyreadstat.ReadstatError):
+                reader(OversizedReads(content), output_format=self.backend)
+
     def test_sas7bdat_bytesio_chunk(self):
         sas7bdat_file = os.path.join(self.basic_data_folder, "sample.sas7bdat")
 
