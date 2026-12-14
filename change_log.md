@@ -3,6 +3,9 @@
 * Fix read_file_in_chunks not stopping at limit when it is not a multiple of chunksize (#360)
 * Fix reading from file-like objects: reads are now bound to the requested size (#361)
 * Fix duplicated column names: every duplicate now gets its own name (#362)
+* Security: reading a file whose header declares a huge number of rows no longer exhausts memory.
+  Rows are not preallocated from the header row count anymore, memory grows as rows are actually
+  read, and such files now fail with a ReadstatError (GHSA-v7vq-j262-hqwj)
 
 # 1.3.8 (github, pypi and conda 2026.11.14)
 * Updated Readstat sources to f1f68265303e3592c811fc103cd5002eb69fbf7c
