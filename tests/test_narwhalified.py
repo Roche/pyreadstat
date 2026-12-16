@@ -783,6 +783,17 @@ class TestBasic(unittest.TestCase):
             currow = currow.reset_index(drop=True)
         self.assertTrue(df.equals(currow))
 
+    def test_chunk_reader_dict_stops_at_eof_without_row_count(self):
+        for read, filename in ((pyreadstat.read_xport, "sample.xpt"), (pyreadstat.read_por, "sample.por")):
+            with self.subTest(filename=filename):
+                path = os.path.join(self.basic_data_folder, filename)
+                reader = pyreadstat.read_file_in_chunks(read, path, chunksize=2, output_format="dict")
+                for size in (2, 2, 1):
+                    chunk, _ = next(reader)
+                    self.assertEqual(len(next(iter(chunk.values()))), size)
+                with self.assertRaises(StopIteration):
+                    next(reader)
+
     # read multiprocessing
     def test_multiprocess_reader(self):
         fpath = os.path.join(self.basic_data_folder, "sample_large.sav")
@@ -893,6 +904,19 @@ class TestBasic(unittest.TestCase):
             df_multi = df_multi.reset_index(drop=True)
         df_single, meta_single = pyreadstat.read_sav(fpath, row_offset=0, row_limit=4, output_format=self.backend)
         self.assertTrue(df_multi.equals(df_single))
+
+    def test_chunk_reader_dict_multiprocess_stops_at_eof_without_row_count(self):
+        for read, filename in ((pyreadstat.read_xport, "sample.xpt"), (pyreadstat.read_por, "sample.por")):
+            with self.subTest(filename=filename):
+                path = os.path.join(self.basic_data_folder, filename)
+                reader = pyreadstat.read_file_in_chunks(
+                    read, path, chunksize=2, multiprocess=True, num_processes=2, num_rows=100, output_format="dict"
+                )
+                for size in (2, 2, 1):
+                    chunk, _ = next(reader)
+                    self.assertEqual(len(next(iter(chunk.values()))), size)
+                with self.assertRaises(StopIteration):
+                    next(reader)
 
     def test_multiprocess_reader_xport(self):
         fpath = os.path.join(self.basic_data_folder, "sample.xpt")
