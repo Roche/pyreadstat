@@ -90,15 +90,8 @@ def set_value_labels(
                     else:
                         df_copy = df_copy.with_columns(nw.col(var_name).replace_strict(labels))
                     if formats_as_ordered_category:
-                        categories = list(set(labels.values()))
-                        original_values = list(labels.keys())
-                        original_values.sort()
-                        revdict = dict()
-                        for orival in original_values:
-                            curcat = labels.get(orival)
-                            if not revdict.get(curcat):
-                                revdict[curcat] = orival
-                        categories.sort(key=revdict.get)
+                        # Keep each label at its lowest code, including zero.
+                        categories = list(dict.fromkeys(labels[code] for code in sorted(labels)))
                         df_copy = df_copy.with_columns(nw.col(var_name).cast(nw.Enum(categories)))
                     elif formats_as_category:
                         df_copy = df_copy.with_columns(nw.col(var_name).cast(nw.Categorical))
