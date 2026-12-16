@@ -647,6 +647,30 @@ class TestBasic(unittest.TestCase):
         currow = self.df_nodates_sastata.iloc[1:4,:].reset_index(drop=True)
         self.assertTrue(df.equals(currow))
 
+    def test_chunk_reader_dict_stops_at_eof_without_row_count(self):
+        for read, filename in ((pyreadstat.read_xport, "sample.xpt"), (pyreadstat.read_por, "sample.por")):
+            with self.subTest(filename=filename):
+                path = os.path.join(self.basic_data_folder, filename)
+                reader = pyreadstat.read_file_in_chunks(read, path, chunksize=2, output_format="dict")
+                for size in (2, 2, 1):
+                    chunk, _ = next(reader)
+                    self.assertEqual(len(next(iter(chunk.values()))), size)
+                with self.assertRaises(StopIteration):
+                    next(reader)
+
+    def test_chunk_reader_dict_multiprocess_stops_at_eof_without_row_count(self):
+        for read, filename in ((pyreadstat.read_xport, "sample.xpt"), (pyreadstat.read_por, "sample.por")):
+            with self.subTest(filename=filename):
+                path = os.path.join(self.basic_data_folder, filename)
+                reader = pyreadstat.read_file_in_chunks(
+                    read, path, chunksize=2, multiprocess=True, num_processes=2, num_rows=100, output_format="dict"
+                )
+                for size in (2, 2, 1):
+                    chunk, _ = next(reader)
+                    self.assertEqual(len(next(iter(chunk.values()))), size)
+                with self.assertRaises(StopIteration):
+                    next(reader)
+
     # read multiprocessing
 
     def test_multiprocess_reader(self):

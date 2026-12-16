@@ -1057,10 +1057,7 @@ def read_file_in_chunks(
     else:
         if limit:
             limit = offset + limit
-    df = [0]
-    while len(df):
-        if limit and (offset >= limit):
-            break
+    while not limit or offset < limit:
         # do not read past the limit in the last chunk
         rows_to_read = min(chunksize, limit - offset) if limit else chunksize
         if multiprocess:
@@ -1075,9 +1072,12 @@ def read_file_in_chunks(
             )
         else:
             df, meta = read_function(file_path, row_offset=offset, row_limit=rows_to_read, **kwargs)
-        if len(df):
-            yield df, meta
-            offset += rows_to_read
+        # A dictionary still has column names when there are no rows left.
+        nrows = len(next(iter(df.values()), ())) if isinstance(df, dict) else len(df)
+        if not nrows:
+            break
+        yield df, meta
+        offset += rows_to_read
 
 
 @overload
