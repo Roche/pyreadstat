@@ -1425,6 +1425,21 @@ class TestBasic(unittest.TestCase):
             categories = nw.from_native(df)["Col1"].dtype.categories
         self.assertListEqual(list(categories), ['high', 'low', 'medium'])
 
+    def test_sav_ordered_categories_repeated_label_at_zero(self):
+        path = os.path.join(self.write_folder, "repeated_label.sav")
+        data = pd.DataFrame({"code": [1, 2, 0]})
+        labels = {"code": {2: "low", 1: "high", 0: "low"}}
+        pyreadstat.write_sav(data, path, variable_value_labels=labels)
+        df, _ = pyreadstat.read_sav(
+            path, apply_value_formats=True, formats_as_ordered_category=True, output_format=self.backend
+        )
+        if self.backend == "pandas":
+            categories = df["code"].cat.categories
+        else:
+            categories = nw.from_native(df)["code"].dtype.categories
+        self.assertEqual(list(categories), ["low", "high"])
+        self.assertEqual(df["code"].to_list(), ["high", "low", "low"])
+
     def test_sav_pathlib(self):
         if is_pathlib_available:
             path = Path(self.basic_data_folder).joinpath("sample.sav")

@@ -348,7 +348,7 @@
             "label": "Set 2",
             "variable_list": ["var3"],
         },
-        "set3": {}  # E: Missing keys ("counted_value", "is_dichotomy", "label", "type", "variable_list") for TypedDict "MRSet"  [typeddict-item]
+        "set3": {}  # ER: (Missing keys|Expected TypedDict keys) .+  \[typeddict-item\]
     }
     meta.variable_measure = {
         "var1": "nominal",
