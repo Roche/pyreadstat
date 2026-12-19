@@ -998,7 +998,7 @@ def read_file_in_chunks(
         file_path : str, bytes or Path-like object
             path to the file to be read
         chunksize : integer, optional
-            size of the chunks to read
+            number of rows per chunk, must be greater than zero
         offset : integer, optional
             start reading the file after certain number of rows
         limit : integer, optional
@@ -1030,6 +1030,9 @@ def read_file_in_chunks(
 
     if read_function == read_sas7bcat:
         raise Exception("read_sas7bcat not supported")
+
+    if chunksize <= 0:
+        raise ValueError("chunksize must be greater than zero")
 
     if "row_offset" in kwargs:
         _ = kwargs.pop("row_offset")
