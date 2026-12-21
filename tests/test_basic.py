@@ -637,6 +637,48 @@ class TestBasic(unittest.TestCase):
         currow = self.df_nodates_sastata.iloc[1:3,:].reset_index(drop=True)
         self.assertTrue(df.equals(currow))
 
+    def test_chunk_reader_rejects_nonpositive_chunksize(self):
+        path = os.path.join(self.basic_data_folder, "sample.sav")
+        for chunksize in (0, -1):
+            with self.subTest(chunksize=chunksize):
+                reader = pyreadstat.read_file_in_chunks(pyreadstat.read_sav, path, chunksize=chunksize)
+                with self.assertRaisesRegex(ValueError, "chunksize"):
+                    next(reader)
+
+    def test_chunk_reader_limit_not_multiple_of_chunksize(self):
+        # the last chunk should stop at offset+limit instead of reading a full chunksize
+        fpath = os.path.join(self.basic_data_folder, "sample.sas7bdat")
+        reader = pyreadstat.read_file_in_chunks(pyreadstat.read_sas7bdat, fpath, chunksize=2, offset=1, limit=3, disable_datetime_conversion=True)
+        dfs = [df for df, meta in reader]
+        self.assertEqual([len(df) for df in dfs], [2, 1])
+        df = pd.concat(dfs, axis=0, ignore_index=True)
+        currow = self.df_nodates_sastata.iloc[1:4,:].reset_index(drop=True)
+        self.assertTrue(df.equals(currow))
+
+    def test_chunk_reader_dict_stops_at_eof_without_row_count(self):
+        for read, filename in ((pyreadstat.read_xport, "sample.xpt"), (pyreadstat.read_por, "sample.por")):
+            with self.subTest(filename=filename):
+                path = os.path.join(self.basic_data_folder, filename)
+                reader = pyreadstat.read_file_in_chunks(read, path, chunksize=2, output_format="dict")
+                for size in (2, 2, 1):
+                    chunk, _ = next(reader)
+                    self.assertEqual(len(next(iter(chunk.values()))), size)
+                with self.assertRaises(StopIteration):
+                    next(reader)
+
+    def test_chunk_reader_dict_multiprocess_stops_at_eof_without_row_count(self):
+        for read, filename in ((pyreadstat.read_xport, "sample.xpt"), (pyreadstat.read_por, "sample.por")):
+            with self.subTest(filename=filename):
+                path = os.path.join(self.basic_data_folder, filename)
+                reader = pyreadstat.read_file_in_chunks(
+                    read, path, chunksize=2, multiprocess=True, num_processes=2, num_rows=100, output_format="dict"
+                )
+                for size in (2, 2, 1):
+                    chunk, _ = next(reader)
+                    self.assertEqual(len(next(iter(chunk.values()))), size)
+                with self.assertRaises(StopIteration):
+                    next(reader)
+
     # read multiprocessing
 
     def test_multiprocess_reader(self):
@@ -687,12 +729,16 @@ class TestBasic(unittest.TestCase):
 
     def test_multiprocess_reader_xport(self):
         fpath = os.path.join(self.basic_data_folder, "sample.xpt")
-        df_multi, meta_multi = pyreadstat.read_file_multiprocessing(pyreadstat.read_xport, fpath, num_rows=1000) 
+        # num_rows is larger than the real number of rows, so the second process reads an empty chunk
+        df_multi, meta_multi = pyreadstat.read_file_multiprocessing(pyreadstat.read_xport, fpath, num_processes=2, num_rows=1000)
         df_single, meta_single = pyreadstat.read_xport(fpath)
-        if is_pandas_version_newer_than_2:
-            # because in multi there are NaN values in a chunk these columns get object type
-            df_single['DTIME'] = df_single['DTIME'].astype(object)
-            df_single['MYCHAR'] = df_single['MYCHAR'].astype(object)
+        self.assertTrue(df_multi.equals(df_single))
+
+    def test_multiprocess_reader_all_missing_chunk(self):
+        # with 4 processes the only missing value of dtime ends up alone in a chunk
+        fpath = os.path.join(self.basic_data_folder, "sample.sav")
+        df_multi, meta_multi = pyreadstat.read_file_multiprocessing(pyreadstat.read_sav, fpath, num_processes=4)
+        df_single, meta_single = pyreadstat.read_sav(fpath)
         self.assertTrue(df_multi.equals(df_single))
 
     # writing

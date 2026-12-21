@@ -998,7 +998,7 @@ def read_file_in_chunks(
         file_path : str, bytes or Path-like object
             path to the file to be read
         chunksize : integer, optional
-            size of the chunks to read
+            number of rows per chunk, must be greater than zero
         offset : integer, optional
             start reading the file after certain number of rows
         limit : integer, optional
@@ -1031,6 +1031,9 @@ def read_file_in_chunks(
     if read_function == read_sas7bcat:
         raise Exception("read_sas7bcat not supported")
 
+    if chunksize <= 0:
+        raise ValueError("chunksize must be greater than zero")
+
     if "row_offset" in kwargs:
         _ = kwargs.pop("row_offset")
 
@@ -1057,25 +1060,27 @@ def read_file_in_chunks(
     else:
         if limit:
             limit = offset + limit
-    df = [0]
-    while len(df):
-        if limit and (offset >= limit):
-            break
+    while not limit or offset < limit:
+        # do not read past the limit in the last chunk
+        rows_to_read = min(chunksize, limit - offset) if limit else chunksize
         if multiprocess:
             df, meta = read_file_multiprocessing(
                 read_function,
                 file_path,
                 num_processes=num_processes,
                 row_offset=offset,
-                row_limit=chunksize,
+                row_limit=rows_to_read,
                 num_rows=num_rows,
                 **kwargs,
             )
         else:
-            df, meta = read_function(file_path, row_offset=offset, row_limit=chunksize, **kwargs)
-        if len(df):
-            yield df, meta
-            offset += chunksize
+            df, meta = read_function(file_path, row_offset=offset, row_limit=rows_to_read, **kwargs)
+        # A dictionary still has column names when there are no rows left.
+        nrows = len(next(iter(df.values()), ())) if isinstance(df, dict) else len(df)
+        if not nrows:
+            break
+        yield df, meta
+        offset += rows_to_read
 
 
 @overload
@@ -1197,6 +1202,10 @@ def read_file_multiprocessing(
         final = {key: list(chain.from_iterable(chunk[key] for chunk in chunks)) for key in keys}
     else:
         # final = pd.concat(chunks, axis=0, ignore_index=True)
+        # A chunk with no rows carries no data and no type information. It happens when num_rows is
+        # larger than the real number of rows. Drop it, but keep one if all are empty to get an
+        # empty dataframe.
+        chunks = [x for x in chunks if len(x)] or chunks[:1]
         if output_format == "polars":
             import polars as pl
 
@@ -1216,6 +1225,24 @@ def read_file_multiprocessing(
                     if dtype == pl.Null and name in populated_types
                 })
                 for chunk, schema in zip(chunks, schemas)
+            ]
+        else:
+            # A pandas chunk where a column has only missing values has no inferred type and comes
+            # back as object. Use the dtype from a populated chunk, so concatenating does not turn
+            # the whole column into object.
+            populated_dtypes = {
+                name: dtype
+                for chunk in chunks
+                for name, dtype in chunk.dtypes.items()
+                if dtype != object
+            }
+            chunks = [
+                chunk.astype({
+                    name: populated_dtypes[name]
+                    for name, dtype in chunk.dtypes.items()
+                    if dtype == object and name in populated_dtypes and chunk[name].isna().all()
+                })
+                for chunk in chunks
             ]
         chunks = [nw.from_native(x) for x in chunks]
         final = nw.concat(chunks, how="vertical")

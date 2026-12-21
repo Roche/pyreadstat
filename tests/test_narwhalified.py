@@ -736,6 +736,26 @@ class TestBasic(unittest.TestCase):
         assert meta.mr_sets == {}
 
 
+    def test_read_three_columns_with_same_name(self):
+        """Every duplicated column name must get its own new name, so that no
+        column is lost when building the data frame."""
+        df = pd.DataFrame({"qa": [1.0], "qb": [2.0], "qc": [3.0]})
+        path = os.path.join(self.write_folder, "same_name_three_times.dta")
+        pyreadstat.write_dta(df, path)
+        with open(path, "rb") as fh:
+            content = fh.read()
+        self.assertEqual(content.count(b"qb\x00"), 1)
+        self.assertEqual(content.count(b"qc\x00"), 1)
+        content = content.replace(b"qb\x00", b"qa\x00").replace(b"qc\x00", b"qa\x00")
+        with open(path, "wb") as fh:
+            fh.write(content)
+        with self.assertWarns(UserWarning):
+            df_read, meta = pyreadstat.read_dta(path, output_format=self.backend)
+        expected_names = ["qa", "qa_duplicated1", "qa_duplicated2"]
+        self.assertListEqual(meta.column_names, expected_names)
+        self.assertListEqual(list(df_read.columns), expected_names)
+        self.assertListEqual([df_read[name][0] for name in expected_names], [1.0, 2.0, 3.0])
+
     # read in chunks
 
     def test_chunk_reader(self):
@@ -749,6 +769,38 @@ class TestBasic(unittest.TestCase):
         if self.backend == "pandas":
             currow = currow.reset_index(drop=True)
         self.assertTrue(df.equals(currow))
+
+    def test_chunk_reader_rejects_nonpositive_chunksize(self):
+        path = os.path.join(self.basic_data_folder, "sample.sav")
+        for chunksize in (0, -1):
+            with self.subTest(chunksize=chunksize):
+                reader = pyreadstat.read_file_in_chunks(pyreadstat.read_sav, path, chunksize=chunksize, output_format=self.backend)
+                with self.assertRaisesRegex(ValueError, "chunksize"):
+                    next(reader)
+
+    def test_chunk_reader_limit_not_multiple_of_chunksize(self):
+        # the last chunk should stop at offset+limit instead of reading a full chunksize
+        fpath = os.path.join(self.basic_data_folder, "sample.sas7bdat")
+        reader = pyreadstat.read_file_in_chunks(pyreadstat.read_sas7bdat, fpath, chunksize=2, offset=1, limit=3, disable_datetime_conversion=True, output_format=self.backend)
+        alldfs = [nw.from_native(df) for df, meta in reader]
+        self.assertEqual([len(df) for df in alldfs], [2, 1])
+        df = nw.concat(alldfs, how='vertical').to_native()
+        currow = nw.from_native(self.df_nodates_sastata)[1:4].to_native()
+        if self.backend == "pandas":
+            df = df.reset_index(drop=True)
+            currow = currow.reset_index(drop=True)
+        self.assertTrue(df.equals(currow))
+
+    def test_chunk_reader_dict_stops_at_eof_without_row_count(self):
+        for read, filename in ((pyreadstat.read_xport, "sample.xpt"), (pyreadstat.read_por, "sample.por")):
+            with self.subTest(filename=filename):
+                path = os.path.join(self.basic_data_folder, filename)
+                reader = pyreadstat.read_file_in_chunks(read, path, chunksize=2, output_format="dict")
+                for size in (2, 2, 1):
+                    chunk, _ = next(reader)
+                    self.assertEqual(len(next(iter(chunk.values()))), size)
+                with self.assertRaises(StopIteration):
+                    next(reader)
 
     # read multiprocessing
     def test_multiprocess_reader(self):
@@ -861,14 +913,31 @@ class TestBasic(unittest.TestCase):
         df_single, meta_single = pyreadstat.read_sav(fpath, row_offset=0, row_limit=4, output_format=self.backend)
         self.assertTrue(df_multi.equals(df_single))
 
+    def test_chunk_reader_dict_multiprocess_stops_at_eof_without_row_count(self):
+        for read, filename in ((pyreadstat.read_xport, "sample.xpt"), (pyreadstat.read_por, "sample.por")):
+            with self.subTest(filename=filename):
+                path = os.path.join(self.basic_data_folder, filename)
+                reader = pyreadstat.read_file_in_chunks(
+                    read, path, chunksize=2, multiprocess=True, num_processes=2, num_rows=100, output_format="dict"
+                )
+                for size in (2, 2, 1):
+                    chunk, _ = next(reader)
+                    self.assertEqual(len(next(iter(chunk.values()))), size)
+                with self.assertRaises(StopIteration):
+                    next(reader)
+
     def test_multiprocess_reader_xport(self):
         fpath = os.path.join(self.basic_data_folder, "sample.xpt")
-        df_multi, meta_multi = pyreadstat.read_file_multiprocessing(pyreadstat.read_xport, fpath, num_rows=1000, output_format=self.backend) 
+        # num_rows is larger than the real number of rows, so the second process reads an empty chunk
+        df_multi, meta_multi = pyreadstat.read_file_multiprocessing(pyreadstat.read_xport, fpath, num_processes=2, num_rows=1000, output_format=self.backend)
         df_single, meta_single = pyreadstat.read_xport(fpath, output_format=self.backend)
-        if is_pandas_version_newer_than_2 and self.backend=="pandas":
-            # because in multi there are NaN values in a chunk these columns get object type
-            df_single['DTIME'] = df_single['DTIME'].astype(object)
-            df_single['MYCHAR'] = df_single['MYCHAR'].astype(object)
+        self.assertTrue(df_multi.equals(df_single))
+
+    def test_multiprocess_reader_all_missing_chunk(self):
+        # with 4 processes the only missing value of dtime ends up alone in a chunk
+        fpath = os.path.join(self.basic_data_folder, "sample.sav")
+        df_multi, meta_multi = pyreadstat.read_file_multiprocessing(pyreadstat.read_sav, fpath, num_processes=4, output_format=self.backend)
+        df_single, meta_single = pyreadstat.read_sav(fpath, output_format=self.backend)
         self.assertTrue(df_multi.equals(df_single))
 
 
@@ -1361,12 +1430,27 @@ class TestBasic(unittest.TestCase):
         df, meta = pyreadstat.read_sav(path, apply_value_formats=True, formats_as_ordered_category=True, output_format=self.backend)
         if self.backend == "pandas":
             self.assertTrue(df["Col1"].cat.ordered)
-            categories = nw.from_native(df)["Col1"].cat.get_categories().to_list()
+            categories = df["Col1"].cat.categories.to_list()
         else:
             # in polars it is enum, it is ordered by default
             self.assertTrue(type(nw.from_native(df)["Col1"].dtype) == nw.Enum)
             categories = nw.from_native(df)["Col1"].dtype.categories
         self.assertListEqual(list(categories), ['high', 'low', 'medium'])
+
+    def test_sav_ordered_categories_repeated_label_at_zero(self):
+        path = os.path.join(self.write_folder, "repeated_label.sav")
+        data = pd.DataFrame({"code": [1, 2, 0]})
+        labels = {"code": {2: "low", 1: "high", 0: "low"}}
+        pyreadstat.write_sav(data, path, variable_value_labels=labels)
+        df, _ = pyreadstat.read_sav(
+            path, apply_value_formats=True, formats_as_ordered_category=True, output_format=self.backend
+        )
+        if self.backend == "pandas":
+            categories = df["code"].cat.categories
+        else:
+            categories = nw.from_native(df)["code"].dtype.categories
+        self.assertEqual(list(categories), ["low", "high"])
+        self.assertEqual(df["code"].to_list(), ["high", "low", "low"])
 
     def test_sav_pathlib(self):
         if is_pathlib_available:
@@ -1658,6 +1742,41 @@ class TestBasic(unittest.TestCase):
         self.assertEqual(len(df), len(self.df_pandas))
         self.assertListEqual(list(df.columns), list(self.df_pandas.columns))
 
+    def test_read_file_handle_short_and_oversized_reads(self):
+        """read() of a file-like object may return fewer bytes than requested,
+        and a misbehaving one may return more: neither may break the reader
+        or write past the buffer."""
+        files = [("sample.sav", pyreadstat.read_sav), ("sample.dta", pyreadstat.read_dta),
+                 ("sample.sas7bdat", pyreadstat.read_sas7bdat), ("sample.xpt", pyreadstat.read_xport)]
+
+        class ShortReads(io.RawIOBase):
+            def __init__(self, content):
+                self.buffer = io.BytesIO(content)
+            def readable(self):
+                return True
+            def seekable(self):
+                return True
+            def seek(self, offset, whence=0):
+                return self.buffer.seek(offset, whence)
+            def tell(self):
+                return self.buffer.tell()
+            def read(self, size=-1):
+                return self.buffer.read(min(size, 7) if size >= 0 else -1)
+
+        class OversizedReads(io.BytesIO):
+            def read(self, size=-1):
+                return super().read(size) + b"\x00" * 100000
+
+        for file_name, reader in files:
+            path = os.path.join(self.basic_data_folder, file_name)
+            with open(path, "rb") as fh:
+                content = fh.read()
+            expected, _ = reader(path, output_format=self.backend)
+            df, _ = reader(ShortReads(content), output_format=self.backend)
+            self.assertTrue(df.equals(expected), file_name)
+            with self.assertRaises(pyreadstat.ReadstatError):
+                reader(OversizedReads(content), output_format=self.backend)
+
     def test_sas7bdat_bytesio_chunk(self):
         sas7bdat_file = os.path.join(self.basic_data_folder, "sample.sas7bdat")
 
@@ -1685,6 +1804,31 @@ class TestBasic(unittest.TestCase):
         df_single, meta_single = pyreadstat.read_sav(fpath, output_format=self.backend)
         self.assertTrue(df_multi.equals(df_single))
         self.assertEqual(meta_multi.number_rows, meta_single.number_rows)
+
+    def test_sav_header_row_count_not_preallocated(self):
+        """A tiny file announcing a huge number of rows must not make pyreadstat
+        allocate memory for all of them before any row has been read."""
+        import struct
+        import tracemalloc
+        df = pd.DataFrame({"a": [1.0], "b": ["x"]})
+        path = os.path.join(self.write_folder, "huge_row_count.sav")
+        pyreadstat.write_sav(df, path)
+        with open(path, "rb") as fh:
+            content = bytearray(fh.read())
+        # the case count lives at offset 80 of the SPSS header
+        self.assertEqual(struct.unpack("<i", content[80:84])[0], 1)
+        content[80:84] = struct.pack("<i", 50_000_000)
+        with open(path, "wb") as fh:
+            fh.write(content)
+        tracemalloc.start()
+        try:
+            with self.assertRaises(pyreadstat.ReadstatError):
+                pyreadstat.read_sav(path, output_format=self.backend)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        # preallocating 50 million rows for two columns takes about 800 MB
+        self.assertLess(peak, 50 * 1024 * 1024)
 
 
 if __name__ == '__main__':
