@@ -637,6 +637,14 @@ class TestBasic(unittest.TestCase):
         currow = self.df_nodates_sastata.iloc[1:3,:].reset_index(drop=True)
         self.assertTrue(df.equals(currow))
 
+    def test_chunk_reader_rejects_nonpositive_chunksize(self):
+        path = os.path.join(self.basic_data_folder, "sample.sav")
+        for chunksize in (0, -1):
+            with self.subTest(chunksize=chunksize):
+                reader = pyreadstat.read_file_in_chunks(pyreadstat.read_sav, path, chunksize=chunksize)
+                with self.assertRaisesRegex(ValueError, "chunksize"):
+                    next(reader)
+
     def test_chunk_reader_limit_not_multiple_of_chunksize(self):
         # the last chunk should stop at offset+limit instead of reading a full chunksize
         fpath = os.path.join(self.basic_data_folder, "sample.sas7bdat")
