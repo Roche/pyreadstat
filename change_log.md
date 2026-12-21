@@ -6,6 +6,7 @@
 * Fix read_file_in_chunks with output_format="dict" never stopping for XPORT and POR files (#363)
 * Fix formats_as_ordered_category ordering categories wrongly when a repeated value label has code 0 (#364)
 * read_file_in_chunks now raises ValueError when chunksize is zero or negative instead of reading the same rows forever (#365)
+* Fix read_file_multiprocessing returning pandas columns as object instead of datetime or string when a chunk has no rows or only missing values
 
 # 1.3.8 (github, pypi and conda 2026.11.14)
 * Updated Readstat sources to f1f68265303e3592c811fc103cd5002eb69fbf7c

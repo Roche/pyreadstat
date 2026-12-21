@@ -1202,6 +1202,10 @@ def read_file_multiprocessing(
         final = {key: list(chain.from_iterable(chunk[key] for chunk in chunks)) for key in keys}
     else:
         # final = pd.concat(chunks, axis=0, ignore_index=True)
+        # A chunk with no rows carries no data and no type information. It happens when num_rows is
+        # larger than the real number of rows. Drop it, but keep one if all are empty to get an
+        # empty dataframe.
+        chunks = [x for x in chunks if len(x)] or chunks[:1]
         if output_format == "polars":
             import polars as pl
 
@@ -1221,6 +1225,24 @@ def read_file_multiprocessing(
                     if dtype == pl.Null and name in populated_types
                 })
                 for chunk, schema in zip(chunks, schemas)
+            ]
+        else:
+            # A pandas chunk where a column has only missing values has no inferred type and comes
+            # back as object. Use the dtype from a populated chunk, so concatenating does not turn
+            # the whole column into object.
+            populated_dtypes = {
+                name: dtype
+                for chunk in chunks
+                for name, dtype in chunk.dtypes.items()
+                if dtype != object
+            }
+            chunks = [
+                chunk.astype({
+                    name: populated_dtypes[name]
+                    for name, dtype in chunk.dtypes.items()
+                    if dtype == object and name in populated_dtypes and chunk[name].isna().all()
+                })
+                for chunk in chunks
             ]
         chunks = [nw.from_native(x) for x in chunks]
         final = nw.concat(chunks, how="vertical")

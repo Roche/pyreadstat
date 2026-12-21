@@ -928,16 +928,16 @@ class TestBasic(unittest.TestCase):
 
     def test_multiprocess_reader_xport(self):
         fpath = os.path.join(self.basic_data_folder, "sample.xpt")
-        df_multi, meta_multi = pyreadstat.read_file_multiprocessing(pyreadstat.read_xport, fpath, num_rows=1000, output_format=self.backend) 
+        # num_rows is larger than the real number of rows, so the second process reads an empty chunk
+        df_multi, meta_multi = pyreadstat.read_file_multiprocessing(pyreadstat.read_xport, fpath, num_processes=2, num_rows=1000, output_format=self.backend)
         df_single, meta_single = pyreadstat.read_xport(fpath, output_format=self.backend)
-        if self.backend == "pandas":
-            # read_file_multiprocessing uses min(cpu_count, 4) processes. With
-            # two or more, a chunk holding NaN values is concatenated to object
-            # while the single read keeps the datetime and string dtype, so
-            # align them before comparing. With a single process they match.
-            for column in ('DTIME', 'MYCHAR'):
-                if df_multi[column].dtype != df_single[column].dtype:
-                    df_single[column] = df_single[column].astype(object)
+        self.assertTrue(df_multi.equals(df_single))
+
+    def test_multiprocess_reader_all_missing_chunk(self):
+        # with 4 processes the only missing value of dtime ends up alone in a chunk
+        fpath = os.path.join(self.basic_data_folder, "sample.sav")
+        df_multi, meta_multi = pyreadstat.read_file_multiprocessing(pyreadstat.read_sav, fpath, num_processes=4, output_format=self.backend)
+        df_single, meta_single = pyreadstat.read_sav(fpath, output_format=self.backend)
         self.assertTrue(df_multi.equals(df_single))
 
 
