@@ -731,10 +731,13 @@ class TestBasic(unittest.TestCase):
         fpath = os.path.join(self.basic_data_folder, "sample.xpt")
         df_multi, meta_multi = pyreadstat.read_file_multiprocessing(pyreadstat.read_xport, fpath, num_rows=1000) 
         df_single, meta_single = pyreadstat.read_xport(fpath)
-        if is_pandas_version_newer_than_2:
-            # because in multi there are NaN values in a chunk these columns get object type
-            df_single['DTIME'] = df_single['DTIME'].astype(object)
-            df_single['MYCHAR'] = df_single['MYCHAR'].astype(object)
+        # read_file_multiprocessing uses min(cpu_count, 4) processes. With two
+        # or more, a chunk holding NaN values is concatenated to object while
+        # the single read keeps the datetime and string dtype, so align them
+        # before comparing. With a single process the reads already match.
+        for column in ('DTIME', 'MYCHAR'):
+            if df_multi[column].dtype != df_single[column].dtype:
+                df_single[column] = df_single[column].astype(object)
         self.assertTrue(df_multi.equals(df_single))
 
     # writing
