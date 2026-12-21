@@ -1805,6 +1805,31 @@ class TestBasic(unittest.TestCase):
         self.assertTrue(df_multi.equals(df_single))
         self.assertEqual(meta_multi.number_rows, meta_single.number_rows)
 
+    def test_sav_header_row_count_not_preallocated(self):
+        """A tiny file announcing a huge number of rows must not make pyreadstat
+        allocate memory for all of them before any row has been read."""
+        import struct
+        import tracemalloc
+        df = pd.DataFrame({"a": [1.0], "b": ["x"]})
+        path = os.path.join(self.write_folder, "huge_row_count.sav")
+        pyreadstat.write_sav(df, path)
+        with open(path, "rb") as fh:
+            content = bytearray(fh.read())
+        # the case count lives at offset 80 of the SPSS header
+        self.assertEqual(struct.unpack("<i", content[80:84])[0], 1)
+        content[80:84] = struct.pack("<i", 50_000_000)
+        with open(path, "wb") as fh:
+            fh.write(content)
+        tracemalloc.start()
+        try:
+            with self.assertRaises(pyreadstat.ReadstatError):
+                pyreadstat.read_sav(path, output_format=self.backend)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        # preallocating 50 million rows for two columns takes about 800 MB
+        self.assertLess(peak, 50 * 1024 * 1024)
+
 
 if __name__ == '__main__':
 
