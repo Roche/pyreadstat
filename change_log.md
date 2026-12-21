@@ -1,10 +1,12 @@
-# 1.3.9 (github, pypi and conda 2026.xx.xx)
+# 1.3.9 (github, pypi and conda 2026.12.21)
 * Updated Readstat sources to dec82a9da87598ac05a3a137b1dfc7155fad82df
 * Fix read_file_in_chunks not stopping at limit when it is not a multiple of chunksize (#360)
 * Fix reading from file-like objects: reads are now bound to the requested size (#361)
 * Fix duplicated column names: every duplicate now gets its own name (#362)
 * Fix read_file_in_chunks with output_format="dict" never stopping for XPORT and POR files (#363)
 * Fix formats_as_ordered_category ordering categories wrongly when a repeated value label has code 0 (#364)
+* read_file_in_chunks now raises ValueError when chunksize is zero or negative instead of reading the same rows forever (#365)
+* Fix read_file_multiprocessing returning pandas columns as object instead of datetime or string when a chunk has no rows or only missing values
 * Security: reading a file whose header declares a huge number of rows no longer exhausts memory.
   Rows are not preallocated from the header row count anymore, memory grows as rows are actually
   read, and such files now fail with a ReadstatError (GHSA-v7vq-j262-hqwj)
