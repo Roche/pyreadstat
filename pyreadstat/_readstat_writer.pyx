@@ -78,7 +78,7 @@ cdef object vectorized_convert_datetime_to_number(object df, dst_file_format fil
     if file_format == FILE_FORMAT_DTA:
         # stata stores in milliseconds
         mulfac = 1000
-    convfacs = {'ns': 1e9, 'us': 1e6, 'ms': 1e3}
+    convfacs = {'ns': 1e9, 'us': 1e6, 'ms': 1e3, 's': 1}
 
     col_indxs = list()
     for col_indx in range(col_count):
@@ -121,7 +121,7 @@ cdef object vectorized_convert_date_to_number(object df, dst_file_format file_fo
         df = df.with_columns((nw.nth(col_indx).cast(nw.Float64) + offset_days).round() * mulfac)
     return df
 
-cdef object vectorized_convert_time_to_number(object df, dst_file_format file_format, list pywriter_types,  int col_count):
+cdef object vectorized_convert_time_to_number(object df, dst_file_format file_format, list pywriter_types, list pywriter_timeunits, int col_count):
     """
     transforms time64 columns in the dataframe to floats
     """
@@ -141,7 +141,7 @@ cdef object vectorized_convert_time_to_number(object df, dst_file_format file_fo
     df = df.with_columns(nw.nth(col_indxs).cast(nw.Int64))
     for col_indx in col_indxs:
         df = df.with_columns(nw.when(nw.nth(col_indx)!=-9223372036854775808).then(nw.nth(col_indx)))
-        df = df.with_columns((nw.nth(col_indx).cast(nw.Float64)/1e9).round(9) * mulfac)
+        df = df.with_columns((nw.nth(col_indx).cast(nw.Float64)/(1e6 if pywriter_timeunits[col_indx] == "us" else 1e9)).round(9) * mulfac)
     return df
 
 cdef double convert_datetimelike_to_number(dst_file_format file_format, pywriter_variable_type curtype, object curval) except *:
@@ -363,6 +363,9 @@ cdef list get_narwhals_column_types(object df, dict missing_user_values, dict va
             elif col_type.time_unit == 'ms':
                 result.append((PYWRITER_DATETIME64, 0,has_missing, 'ms'))
                 continue
+            elif col_type.time_unit == 's':
+                result.append((PYWRITER_DATETIME64, 0,has_missing, 's'))
+                continue
             else:
                 result.append((PYWRITER_DATETIME, 0, has_missing, None))
                 continue
@@ -370,7 +373,9 @@ cdef list get_narwhals_column_types(object df, dict missing_user_values, dict va
             result.append((PYWRITER_DATE64, 0, has_missing, None))
             continue
         elif col_type == nw.Time:
-            result.append((PYWRITER_TIME64, 0, has_missing, None))
+            # polars times are always ns, pandas Arrow times can also be us
+            arrow_type = getattr(curseries.to_native().dtype, "pyarrow_dtype", None)
+            result.append((PYWRITER_TIME64, 0, has_missing, getattr(arrow_type, "unit", "ns")))
             continue
 
         # if the object was not captured by any of the previous cases, we transform it to string
@@ -930,7 +935,7 @@ cdef int run_write(df, object filename_path, dst_file_format file_format, str fi
             if hasdate64:
                 df2 = vectorized_convert_date_to_number(df2, file_format, pywriter_types, col_count)
             if hastime64:
-                df2 = vectorized_convert_time_to_number(df2, file_format, pywriter_types, col_count)
+                df2 = vectorized_convert_time_to_number(df2, file_format, pywriter_types, pywriter_timeunits, col_count)
         else:
             df2 = df
 
