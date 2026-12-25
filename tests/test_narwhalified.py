@@ -1830,6 +1830,13 @@ class TestBasic(unittest.TestCase):
         # preallocating 50 million rows for two columns takes about 800 MB
         self.assertLess(peak, 50 * 1024 * 1024)
 
+    def test_dta_system_missing_after_tagged_missing_in_int_column(self):
+        path = os.path.join(self.write_folder, "int_missing.dta")
+        df = pd.DataFrame({"x": [1, "a", None, 0, None]})
+        pyreadstat.write_dta(df, path, missing_user_values={"x": ["a"]})
+        out, _ = pyreadstat.read_dta(path, user_missing=True)
+        self.assertEqual(out["x"].fillna(-1).tolist(), [1, "a", -1, 0, -1])
+
 
 if __name__ == '__main__':
 

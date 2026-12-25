@@ -713,10 +713,13 @@ cdef int handle_value(int obs_index, readstat_variable_t * variable, readstat_va
         # The user does not want to retrieve missing values
         if not dc.usernan or readstat_value_is_system_missing(value):
             if output_format == "pandas":
-                if iscurnptypefloat == 1 or iscurnptypeobject == 1: 
+                if iscurnptypefloat == 1:
                     # already allocated
                     pass
-                    #dc.col_data[index][obs_index] = np.nan
+                elif iscurnptypeobject == 1:
+                    # the slot is not NaN if the column started as integer and became object
+                    # because of an earlier tagged missing value
+                    dc.col_data[index][obs_index] = np.nan
                 # for any type except float, the numpy type will be object as now we have nans
                 else:
                     dc.col_numpy_dtypes[index] = object
