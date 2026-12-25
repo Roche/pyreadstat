@@ -1830,6 +1830,22 @@ class TestBasic(unittest.TestCase):
         # preallocating 50 million rows for two columns takes about 800 MB
         self.assertLess(peak, 50 * 1024 * 1024)
 
+    def test_write_datetime_seconds_and_arrow_time_us(self):
+        if self.backend != "pandas":
+            self.skipTest("pandas only dtypes")
+        path = os.path.join(self.write_folder, "time_units.sav")
+        value = datetime(2024, 3, 5, 13, 14, 15)
+        df = pd.DataFrame({"d": pd.Series([value, None], dtype="datetime64[s]")})
+        pyreadstat.write_sav(df, path)
+        self.assertEqual(pyreadstat.read_sav(path)[0]["d"].iloc[0], value)
+        try:
+            import pyarrow as pa
+        except ImportError:
+            return
+        df = pd.DataFrame({"t": pd.Series([value.time(), None], dtype=pd.ArrowDtype(pa.time64("us")))})
+        pyreadstat.write_sav(df, path)
+        self.assertEqual(pyreadstat.read_sav(path)[0]["t"].iloc[0], value.time())
+
 
 if __name__ == '__main__':
 
