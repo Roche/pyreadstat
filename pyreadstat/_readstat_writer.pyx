@@ -23,6 +23,7 @@ import datetime
 from datetime import timezone
 #from datetime import timezone as _timezone
 #from libc.math cimport round, NAN
+from libc.math cimport isnan
 
 import numpy as np
 import narwhals.stable.v2 as nw
@@ -968,7 +969,11 @@ cdef int run_write(df, object filename_path, dst_file_format file_format, str fi
                         continue
 
                 if curtype == PYWRITER_DOUBLE:
-                    check_exit_status(readstat_insert_double_value(writer, tempvar, <double>curval))
+                    # polars and pyarrow do not count NaN as null, so is_missing does not cover it
+                    if isnan(<double>curval):
+                        check_exit_status(readstat_insert_missing_value(writer, tempvar))
+                    else:
+                        check_exit_status(readstat_insert_double_value(writer, tempvar, <double>curval))
                 elif curtype == PYWRITER_INTEGER:
                     check_exit_status(readstat_insert_int32_value(writer, tempvar, curval))
                 elif curtype == PYWRITER_LOGICAL:

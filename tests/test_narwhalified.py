@@ -1585,6 +1585,25 @@ class TestBasic(unittest.TestCase):
             df2 = nw.from_native(df2).with_columns(nw.col("a").cast(nw.Boolean)).to_native()
         self.assertTrue(df.equals(df2))
 
+    def test_xport_write_nan(self):
+        """NaN is not null in polars, but it must be written as missing as well"""
+        df = nw.from_dict({"a": [1.5, np.nan]}, backend=self.backend).to_native()
+        path = os.path.join(self.write_folder, "nan.xpt")
+        pyreadstat.write_xport(df, path)
+        df2, meta = pyreadstat.read_xport(path, output_format=self.backend)
+        self.assertEqual(nw.from_native(df2)["a"].is_null().to_list(), [False, True])
+
+    def test_sav_write_nan(self):
+        """NaN must be stored as the SPSS system missing value"""
+        import struct
+        df = nw.from_dict({"a": [1.5, np.nan]}, backend=self.backend).to_native()
+        path = os.path.join(self.write_folder, "nan.sav")
+        pyreadstat.write_sav(df, path)
+        with open(path, "rb") as fh:
+            content = fh.read()
+        # the file ends with the value of the last row
+        self.assertEqual(struct.unpack("=d", content[-8:])[0], -sys.float_info.max)
+
     def test_sav_write_formatted(self):
         path = os.path.join(self.write_folder, "formatted.sav")
         pyreadstat.write_sav(self.df_pandas_formatted, path)
