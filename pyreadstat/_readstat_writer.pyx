@@ -848,9 +848,10 @@ cdef int run_write(df, object filename_path, dst_file_format file_format, str fi
             # prepare string_ref
             # for STRING_REF we have to add to a dict here before start writing
             if curtype == PYWRITER_DTA_STR_REF:
-                for curval in df[variable_name]:
-                    if curval not in strref_map:
-                        curvalstr = str(curval)
+                # missing values are not written as string refs, and an unused string ref is an error
+                for curval in df[variable_name].drop_nulls():
+                    curvalstr = str(curval)
+                    if curvalstr not in strref_map:
                         strref = readstat_add_string_ref(writer, curvalstr.encode("utf-8"))
                         strref_map[curvalstr] = strref_cnt
                         strref_cnt += 1

@@ -1394,6 +1394,18 @@ class TestBasic(unittest.TestCase):
         self.assertTrue(df.equals(df_longstr))
         
         
+    def test_dta_write_longstr_missing(self):
+        # strings longer than 2045 bytes are written as string references
+        path = os.path.join(self.write_folder, "longstr_missing.dta")
+        long1, long2 = "a" * 3000, "b" * 3000
+        df = nw.from_dict({"v1": [long1, None, "short", None], "v2": [None, long2, long1, ""]}, backend=self.backend)
+        expected = [[long1, "", "short", ""], ["", long2, long1, ""]]
+        for version in (13, 14, 15):
+            pyreadstat.write_dta(df.to_native(), path, version=version)
+            df2, meta = pyreadstat.read_dta(path, output_format=self.backend)
+            df2 = nw.from_native(df2)
+            self.assertListEqual([df2["v1"].to_list(), df2["v2"].to_list()], expected)
+
     def test_sas7bdat_file_label_linux(self):
         "testing file label for file produced on linux"
         path = os.path.join(self.basic_data_folder, "test_file_label_linux.sas7bdat")
