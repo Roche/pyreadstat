@@ -1602,7 +1602,7 @@ class TestBasic(unittest.TestCase):
         with open(path, "rb") as fh:
             content = fh.read()
         # the file ends with the value of the last row
-        self.assertEqual(struct.unpack("<d", content[-8:])[0], -sys.float_info.max)
+        self.assertEqual(struct.unpack("=d", content[-8:])[0], -sys.float_info.max)
 
     def test_sav_write_formatted(self):
         path = os.path.join(self.write_folder, "formatted.sav")
