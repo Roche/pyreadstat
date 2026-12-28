@@ -1043,14 +1043,11 @@ def read_file_in_chunks(
     if "num_processes" in kwargs:
         _ = kwargs.pop("num_processes")
         
-    output_format = None
-    if "output_format" in kwargs:
-        output_format = kwargs["output_format"]
-
-    if output_format:
-        _, meta = read_function(file_path, metadataonly=True, output_format=output_format)
-    else:
-        _, meta = read_function(file_path, metadataonly=True)
+    # The row count probe also decodes labels for the selected columns.
+    metadata_options = {
+        key: kwargs[key] for key in ("encoding", "usecols", "output_format") if key in kwargs
+    }
+    _, meta = read_function(file_path, metadataonly=True, **metadata_options)
     numrows = meta.number_rows
     if numrows:
         if not limit:
