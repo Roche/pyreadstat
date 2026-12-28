@@ -637,6 +637,25 @@ class TestBasic(unittest.TestCase):
         currow = self.df_nodates_sastata.iloc[1:3,:].reset_index(drop=True)
         self.assertTrue(df.equals(currow))
 
+    def test_chunk_reader_uses_encoding_for_column_labels(self):
+        path = Path(self.write_folder) / "latin1_label.xpt"
+        data = pd.DataFrame({"id": [1.0, 2.0, 3.0], "temp": [18.0, 21.5, 19.0]})
+        pyreadstat.write_xport(data, path, column_labels=["ID", "Temp ?C"])
+        # Store a single-byte Latin-1 degree sign without changing the field width.
+        path.write_bytes(path.read_bytes().replace(b"Temp ?C", b"Temp \xb0C"))
+
+        chunks = list(pyreadstat.read_file_in_chunks(
+            pyreadstat.read_xport, path, chunksize=2, encoding="ISO-8859-1"
+        ))
+        self.assertEqual([meta.column_labels for _, meta in chunks], [["ID", "Temp °C"]] * 2)
+        self.assertTrue(pd.concat([df for df, _ in chunks], ignore_index=True).equals(data))
+
+        chunks = list(pyreadstat.read_file_in_chunks(
+            pyreadstat.read_xport, path, chunksize=2, usecols=["id"]
+        ))
+        self.assertEqual([meta.column_labels for _, meta in chunks], [["ID"], ["ID"]])
+        self.assertTrue(pd.concat([df for df, _ in chunks], ignore_index=True).equals(data[["id"]]))
+
     def test_chunk_reader_rejects_nonpositive_chunksize(self):
         path = os.path.join(self.basic_data_folder, "sample.sav")
         for chunksize in (0, -1):
