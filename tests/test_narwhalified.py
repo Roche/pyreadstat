@@ -1386,6 +1386,19 @@ class TestBasic(unittest.TestCase):
         self.assertTrue(meta.variable_display_width['v1']==1000)
         self.assertTrue(len(nw.from_native(df)[0,0])==2345)
 
+    def test_por_write_dictionary_names(self):
+        path = os.path.join(self.write_folder, "names.por")
+        data = nw.from_dict({"sex": [1.0, 2.0], "AGE": [30.0, 40.0]}, backend=self.backend).to_native()
+        pyreadstat.write_por(
+            data,
+            path,
+            column_labels={"sex": "Sex of the person", "AGE": "Age in years"},
+            variable_format={"sex": "F1.0", "AGE": "F3.0"},
+        )
+        _, meta = pyreadstat.read_por(path, output_format=self.backend)
+        self.assertEqual(meta.column_names_to_labels, {"SEX": "Sex of the person", "AGE": "Age in years"})
+        self.assertEqual(meta.original_variable_types, {"SEX": "F1.0", "AGE": "F3.0"})
+
     def test_dta_write_longstr(self):
         path = os.path.join(self.write_folder, "longstr.dta")
         df_longstr = self.df_longstr
