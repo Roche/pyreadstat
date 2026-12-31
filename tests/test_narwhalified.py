@@ -1408,6 +1408,17 @@ class TestBasic(unittest.TestCase):
         self.assertEqual(nw.from_native(df)['yr'][0], date(2023,1,1))
         self.assertEqual(nw.from_native(df)['dtc4'][0], date(2023,7,1))
 
+    def test_extra_formats_only_for_one_call(self):
+        "extra formats must not change how the next files are read"
+        path = os.path.join(self.write_folder, "extra_formats.sav")
+        data = nw.from_dict({"a": [1.0, 2.0]}, backend=self.backend).to_native()
+        pyreadstat.write_sav(data, path, variable_format={"a": "WKDAY3"})
+        for name in ("extra_date_formats", "extra_datetime_formats", "extra_time_formats"):
+            extra, _ = pyreadstat.read_sav(path, output_format=self.backend, **{name: ["WKDAY"]})
+            self.assertNotEqual(nw.from_native(extra)["a"].to_list(), [1.0, 2.0])
+            df, _ = pyreadstat.read_sav(path, output_format=self.backend)
+            self.assertEqual(nw.from_native(df)["a"].to_list(), [1.0, 2.0])
+
     def test_sas7bdat_file_label_windows(self):
         "testing file label for file produced on windows"
         path = os.path.join(self.basic_data_folder, "test_file_label_win.sas7bdat")

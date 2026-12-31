@@ -92,11 +92,14 @@ cdef class data_container:
     cdef int mtime
     cdef dict mr_sets
     cdef str output_format
+    cdef list date_formats
+    cdef list datetime_formats
+    cdef list time_formats
     
 cdef dict readstat_to_numpy_types
 
 # definitions of functions
-cdef py_datetime_format transform_variable_format(str var_format, py_file_format file_format)
+cdef py_datetime_format transform_variable_format(str var_format, data_container dc)
 cdef object transform_datetime(py_datetime_format var_format, double tstamp, py_file_format file_format, object origin,
                                bint dates_as_pandas, str output_format, double unix_to_origin_secs)
 
@@ -122,19 +125,16 @@ cdef object run_conversion(object filename_path, py_file_format file_format, py_
 cdef list sas_date_formats 
 cdef list sas_datetime_formats 
 cdef list sas_time_formats 
-cdef list sas_all_formats 
 cdef object sas_origin
 
 cdef list spss_datetime_formats 
 cdef list spss_date_formats 
 cdef list spss_time_formats 
-cdef list spss_all_formats 
 cdef object spss_origin
 
 cdef list stata_datetime_formats
 cdef list stata_date_formats
 cdef list stata_time_formats 
-cdef list stata_all_formats 
 cdef object stata_origin
 
 # Stuff for opening files on windows in order to handle international characters

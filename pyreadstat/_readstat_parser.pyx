@@ -56,24 +56,18 @@ cdef list sas_date_formats = ["WEEKDATE", "MMDDYY", "DDMMYY", "YYMMDD", "DATE", 
 cdef list sas_datetime_formats = ["DATETIME", "E8601DT", "DATEAMPM", "MDYAMPM", "IS8601DT", "B8601DT", "B8601DN"]
 cdef list sas_time_formats = ["TIME", "HHMM", "TOD", "TIMEAMPM", "IS8601TM", "E8601TM", "B8601TM"]
 # "HOUR" # these do not print as full time formats in sas 
-#cdef list sas_all_formats = sas_date_formats + sas_datetime_formats + sas_time_formats
-cdef list sas_all_formats
 cdef object sas_origin = datetime_new(1960, 1, 1, 0, 0, 0, 0, None)
 cdef object sas_secs_from_unix = total_seconds(unix_origin - sas_origin)
 
 cdef list spss_datetime_formats = ["DATETIME", "YMDHMS"]
 cdef list spss_date_formats = ["DATE", "ADATE", "EDATE", "JDATE", "SDATE"]
 cdef list spss_time_formats = ["TIME", "DTIME"]
-#cdef list spss_all_formats = spss_date_formats + spss_datetime_formats + spss_time_formats
-cdef list spss_all_formats
 cdef object spss_origin = datetime_new(1582, 10, 14, 0, 0, 0, 0, None)
 cdef object spss_secs_from_unix = total_seconds(unix_origin - spss_origin)
 
 cdef list stata_datetime_formats = ["%tC", "%tc"]
 cdef list stata_date_formats = ["%td", "%d", "%tdD_m_Y", "%tdCCYY-NN-DD"]
 cdef list stata_time_formats = ["%tcHH:MM:SS", "%tcHH:MM"]
-#cdef list stata_all_formats = stata_datetime_formats + stata_date_formats + stata_time_formats
-cdef list stata_all_formats
 cdef object stata_origin = datetime_new(1960, 1, 1, 0, 0, 0, 0, None)
 cdef object stata_secs_from_unix = total_seconds(unix_origin - stata_origin)
 
@@ -133,6 +127,9 @@ cdef class data_container:
         self.mtime = 0
         self.mr_sets = dict()
         self.output_format = ""
+        self.date_formats = list()
+        self.datetime_formats = list()
+        self.time_formats = list()
 
 
 class ReadstatError(Exception):
@@ -150,48 +147,30 @@ class PyreadstatError(Exception):
 
 
 
-cdef py_datetime_format transform_variable_format(str var_format, py_file_format file_format):
+cdef py_datetime_format transform_variable_format(str var_format, data_container dc):
     """
     Transforms a readstat var_format to a date, datetime or time format label
     """
-    if file_format == FILE_FORMAT_SAS:
-        if var_format:
-            format_match = format_regex.match(var_format)
-            if format_match:
-                var_format_name = format_match.group(1)
-                if var_format_name in sas_all_formats:
-                    if var_format_name in sas_date_formats:
-                        return DATE_FORMAT_DATE
-                    elif var_format_name in sas_datetime_formats:
-                        return DATE_FORMAT_DATETIME
-                    elif var_format_name in sas_time_formats:
-                        return DATE_FORMAT_TIME
+    cdef str var_format_name
+
+    if not var_format:
         return DATE_FORMAT_NOTADATE
-        
-    elif file_format == FILE_FORMAT_SPSS:
-        if var_format:
-            format_match = format_regex.match(var_format)
-            if format_match:
-                var_format_name = format_match.group(1)
-                if var_format_name in spss_all_formats:
-                    if var_format_name in spss_date_formats:
-                        return DATE_FORMAT_DATE
-                    elif var_format_name in spss_datetime_formats:
-                        return DATE_FORMAT_DATETIME
-                    elif var_format_name in spss_time_formats:
-                        return DATE_FORMAT_TIME
-        return DATE_FORMAT_NOTADATE
-        
-    elif file_format == FILE_FORMAT_STATA:
-        if var_format in stata_all_formats:
-            if var_format in stata_date_formats:
-                return DATE_FORMAT_DATE
-            elif var_format in stata_datetime_formats:
-                return DATE_FORMAT_DATETIME
-            elif var_format in stata_time_formats:
-                return DATE_FORMAT_TIME
-        else:
+
+    if dc.file_format == FILE_FORMAT_STATA:
+        var_format_name = var_format
+    else:
+        format_match = format_regex.match(var_format)
+        if not format_match:
             return DATE_FORMAT_NOTADATE
+        var_format_name = format_match.group(1)
+
+    if var_format_name in dc.date_formats:
+        return DATE_FORMAT_DATE
+    elif var_format_name in dc.datetime_formats:
+        return DATE_FORMAT_DATETIME
+    elif var_format_name in dc.time_formats:
+        return DATE_FORMAT_TIME
+    return DATE_FORMAT_NOTADATE
 
 cdef object transform_datetime(py_datetime_format var_format, double tstamp, py_file_format file_format, object origin,
                                bint dates_as_pandas, str output_format, double unix_to_origin_secs):
@@ -564,7 +543,7 @@ cdef int handle_variable(int index, readstat_variable_t *variable,
     file_format = dc.file_format
     dc.col_formats_original.append(col_format_original)
     dc.col_informats_original.append(col_informat_original)
-    col_format_final = transform_variable_format(col_format_original, file_format)
+    col_format_final = transform_variable_format(col_format_original, dc)
     dc.col_formats.append(col_format_final)
     # readstat type
     var_type = readstat_variable_get_type(variable)
@@ -1252,6 +1231,17 @@ cdef object data_container_extract_metadata(data_container data):
     return metadata
 
 
+cdef list clean_extra_formats(list extra_formats, py_file_format file_format):
+    """
+    Removes the width and decimals from the SAS and SPSS formats given by the user. STATA formats stay as they are.
+    """
+    if extra_formats is None:
+        return list()
+    if file_format == FILE_FORMAT_STATA:
+        return extra_formats
+    return [format_regex.match(x).group(1) for x in extra_formats if format_regex.match(x)]
+
+
 cdef object run_conversion(object filename_path, py_file_format file_format, py_file_extension file_extension,
                            str encoding, bint metaonly, bint dates_as_pandas, list usecols, bint usernan,
                            bint no_datetime_conversion, long row_limit, long row_offset, str output_format, 
@@ -1317,38 +1307,6 @@ cdef object run_conversion(object filename_path, py_file_format file_format, py_
             raise PyreadstatError("You requested polars as output_format but cannot import polars")
 
 
-    if extra_date_formats is not None:
-        if file_format == FILE_FORMAT_SAS:
-            sas_date_formats.extend([format_regex.match(edf).group(1) for edf in extra_date_formats if format_regex.match(edf)])
-        elif file_format == FILE_FORMAT_SPSS:
-            spss_date_formats.extend([format_regex.match(edf).group(1) for edf in extra_date_formats if format_regex.match(edf)])
-        elif file_format == FILE_FORMAT_STATA:
-            stata_date_formats.extend(extra_date_formats)
-        else:
-            raise PyreadstatError("Unknown file format")
-    if extra_datetime_formats is not None:
-        if file_format == FILE_FORMAT_SAS:
-            sas_datetime_formats.extend([format_regex.match(edtf).group(1) for edtf in extra_datetime_formats if format_regex.match(edtf)])
-        elif file_format == FILE_FORMAT_SPSS:
-            spss_datetime_formats.extend([format_regex.match(edtf).group(1) for edtf in extra_datetime_formats if format_regex.match(edtf)])
-        elif file_format == FILE_FORMAT_STATA:
-            stata_datetime_formats.extend(extra_datetime_formats)
-        else:
-            raise PyreadstatError("Unknown file format")
-    if extra_time_formats is not None:
-        if file_format == FILE_FORMAT_SAS:
-            sas_time_formats.extend([format_regex.match(etf).group(1) for etf in extra_time_formats if format_regex.match(etf)])
-        elif file_format == FILE_FORMAT_SPSS:
-            spss_time_formats.extend([format_regex.match(etf).group(1) for etf in extra_time_formats if format_regex.match(etf)])
-        elif file_format == FILE_FORMAT_STATA:
-            stata_time_formats.extend(extra_time_formats)
-        else:
-            raise PyreadstatError("Unknown file format")
-    global sas_all_formats, spss_all_formats, stata_all_formats
-    sas_all_formats = sas_date_formats + sas_datetime_formats + sas_time_formats
-    stata_all_formats = stata_date_formats + stata_datetime_formats + stata_time_formats
-    spss_all_formats = spss_date_formats + spss_datetime_formats + spss_time_formats
-
     filename = <char *> filename_bytes
     
     data = data_container()
@@ -1365,17 +1323,31 @@ cdef object run_conversion(object filename_path, py_file_format file_format, py_
     if file_format == FILE_FORMAT_SAS:
         origin = sas_origin
         unix_to_origin_secs = sas_secs_from_unix 
+        data.date_formats = sas_date_formats
+        data.datetime_formats = sas_datetime_formats
+        data.time_formats = sas_time_formats
     elif file_format == FILE_FORMAT_SPSS:
         origin = spss_origin
         unix_to_origin_secs = spss_secs_from_unix 
+        data.date_formats = spss_date_formats
+        data.datetime_formats = spss_datetime_formats
+        data.time_formats = spss_time_formats
     elif file_format == FILE_FORMAT_STATA:
         origin = stata_origin
         unix_to_origin_secs = stata_secs_from_unix 
+        data.date_formats = stata_date_formats
+        data.datetime_formats = stata_datetime_formats
+        data.time_formats = stata_time_formats
     else:
         raise PyreadstatError("Unknown file format")
     
     data.origin = origin
     data.unix_to_origin_secs = unix_to_origin_secs
+
+    # the extra formats are valid only for this file, so add them to a copy of the default lists
+    data.date_formats = data.date_formats + clean_extra_formats(extra_date_formats, file_format)
+    data.datetime_formats = data.datetime_formats + clean_extra_formats(extra_datetime_formats, file_format)
+    data.time_formats = data.time_formats + clean_extra_formats(extra_time_formats, file_format)
 
     if usecols is not None:
         data.filter_cols = 1
