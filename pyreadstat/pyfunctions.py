@@ -52,6 +52,7 @@ def set_value_labels(
             if labels:
                 labels = deepcopy(labels)
                 if var_name in df_copy.columns:
+                    codes_column = df_copy[var_name]
                     # unique does not work for polars Object
                     if not df_copy.implementation.is_pandas() and df_copy[var_name].dtype == nw.Object:
                         unvals = list(set(df_copy[var_name].to_list()))
@@ -91,7 +92,11 @@ def set_value_labels(
                         df_copy = df_copy.with_columns(nw.col(var_name).replace_strict(labels))
                     if formats_as_ordered_category:
                         # Keep each label at its lowest code, including zero.
-                        categories = list(dict.fromkeys(labels[code] for code in sorted(labels)))
+                        # Missing values are not a category. User defined missing values such as 'a' are
+                        # strings, they come after the numbers, as in SAS and STATA.
+                        codes = set(metadata.value_labels[label_name]).union(codes_column.drop_nulls().unique())
+                        codes = sorted(codes, key=lambda code: (isinstance(code, str), code))
+                        categories = list(dict.fromkeys(labels[code] for code in codes))
                         df_copy = df_copy.with_columns(nw.col(var_name).cast(nw.Enum(categories)))
                     elif formats_as_category:
                         df_copy = df_copy.with_columns(nw.col(var_name).cast(nw.Categorical))
