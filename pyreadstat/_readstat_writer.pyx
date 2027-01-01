@@ -681,6 +681,13 @@ cdef bytes filepath_to_bytes(object filename_path):
     return filename_bytes
 
 
+cdef dict upper_keys(dict names_to_values):
+    """
+    Returns a copy of a dictionary with the variable names in the keys in uppercase
+    """
+    return {k.upper() if type(k) == str else k: v for k, v in names_to_values.items()}
+
+
 cdef int run_write(df, object filename_path, dst_file_format file_format, str file_label, object column_labels,
                    int file_format_version, object note, str table_name, dict variable_value_labels, 
                    dict missing_ranges, dict missing_user_values, dict variable_alignment,
@@ -725,6 +732,11 @@ cdef int run_write(df, object filename_path, dst_file_format file_format, str fi
 
     if file_format == FILE_FORMAT_POR:
         col_names = [x.upper() for x in col_names]
+        # the names in the dictionaries have to match the uppercase column names
+        if type(column_labels) == dict:
+            column_labels = upper_keys(column_labels)
+        if variable_format:
+            variable_format = upper_keys(variable_format)
 
     if file_format == FILE_FORMAT_DTA:
         if file_format_version >= 117:
