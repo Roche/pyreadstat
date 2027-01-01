@@ -1379,6 +1379,30 @@ class TestBasic(unittest.TestCase):
         self.assertEqual(meta.original_variable_types['Finished'],'F1.0')
         self.assertEqual(meta.readstat_variable_types['Finished'],'double')
 
+    def test_write_value_labels_for_dates(self):
+        values = {
+            "day": date(2024, 3, 5),
+            "moment": datetime(2024, 3, 5, 13, 14, 15),
+            "hour": datetime(2024, 3, 5, 13, 14, 15).time(),
+        }
+        if self.backend == "polars":
+            data = pl.DataFrame({name: [value] for name, value in values.items()})
+        else:
+            data = pd.DataFrame({name: pd.Series([value], dtype=object) for name, value in values.items()})
+        labels = {name: {value: "holiday"} for name, value in values.items()}
+        # the values of Stata labels are 32 bit integers, a datetime in milliseconds does not fit
+        for ext, names in (("sav", ["day", "moment", "hour"]), ("dta", ["day", "hour"])):
+            path = os.path.join(self.write_folder, f"date_labels.{ext}")
+            read = getattr(pyreadstat, f"read_{ext}")
+            getattr(pyreadstat, f"write_{ext}")(
+                data[names], path, variable_value_labels={name: labels[name] for name in names}
+            )
+            df, meta = read(path, disable_datetime_conversion=True, output_format=self.backend)
+            for name in names:
+                # the label must be attached to the number that is stored in the file
+                stored = nw.from_native(df)[name][0]
+                self.assertEqual(meta.variable_value_labels[name], {stored: "holiday"})
+
     def test_sav_write_longstr(self):
         path = os.path.join(self.write_folder, "longstr.sav")
         pyreadstat.write_sav(self.df_longstr, path, variable_display_width={"v1": 1000})

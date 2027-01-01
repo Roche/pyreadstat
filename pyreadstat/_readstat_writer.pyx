@@ -170,7 +170,7 @@ cdef double convert_datetimelike_to_number(dst_file_format file_format, pywriter
             # stata stores in milliseconds
             tstamp *= 1000
 
-    elif curtype == PYWRITER_DATE:
+    elif curtype == PYWRITER_DATE or curtype == PYWRITER_DATE64:
         if type(curval) == datetime.date:
             days = curval - date_0
             tstamp = days.days
@@ -179,7 +179,7 @@ cdef double convert_datetimelike_to_number(dst_file_format file_format, pywriter
                 # spss stores in seconds
                 tstamp *= 86400
 
-    elif curtype == PYWRITER_TIME:
+    elif curtype == PYWRITER_TIME or curtype == PYWRITER_TIME64:
         if type(curval) == datetime.time:
             tdelta = datetime.datetime.combine(datetime.date.min, curval) - datetime.datetime.min
             tstamp = tdelta.total_seconds()
