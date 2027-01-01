@@ -24,6 +24,7 @@ import sys
 import shutil
 import multiprocessing as mp
 import tempfile
+import warnings
 import time
 import zipfile
 import io
@@ -1451,6 +1452,43 @@ class TestBasic(unittest.TestCase):
             categories = nw.from_native(df)["code"].dtype.categories
         self.assertEqual(list(categories), ["low", "high"])
         self.assertEqual(df["code"].to_list(), ["high", "low", "low"])
+
+    def test_sav_ordered_categories_missing_values(self):
+        path = os.path.join(self.write_folder, "ordered_missing.sav")
+        data = pd.DataFrame({"code": [2, None, 1, 3], "text": ["b", None, "a", "c"]})
+        labels = {"code": {1: "low", 2: "high"}}
+        pyreadstat.write_sav(data[:3], path, variable_value_labels=labels)
+        df, _ = pyreadstat.read_sav(
+            path, apply_value_formats=True, formats_as_ordered_category=True, output_format=self.backend
+        )
+        if self.backend == "pandas":
+            self.assertTrue(df["code"].cat.ordered)
+            categories = df["code"].cat.categories
+        else:
+            categories = nw.from_native(df)["code"].dtype.categories
+        self.assertEqual(list(categories), ["low", "high"])
+        code = nw.from_native(df)["code"]
+        self.assertEqual(code.is_null().to_list(), [False, True, False])
+        self.assertEqual(code.drop_nulls().to_list(), ["high", "low"])
+
+    def test_dta_ordered_categories_user_missing(self):
+        path = os.path.join(self.write_folder, "ordered_user_missing.dta")
+        data = pd.DataFrame({"code": [2, "a", 1, 3]})
+        labels = {"code": {"a": "refused", 1: "low", 2: "high"}}
+        pyreadstat.write_dta(data, path, variable_value_labels=labels, missing_user_values={"code": ["a"]})
+        with warnings.catch_warnings():
+            # polars cannot have a category with numbers and strings and warns about it
+            warnings.simplefilter("ignore")
+            df, _ = pyreadstat.read_dta(
+                path,
+                user_missing=True,
+                apply_value_formats=True,
+                formats_as_ordered_category=True,
+                output_format=self.backend,
+            )
+        self.assertEqual(df["code"].to_list(), ["high", "refused", "low", 3])
+        if self.backend == "pandas":
+            self.assertEqual(df["code"].cat.categories.to_list(), ["low", "high", 3, "refused"])
 
     def test_sav_pathlib(self):
         if is_pathlib_available:
